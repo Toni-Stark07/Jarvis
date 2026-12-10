@@ -63,10 +63,13 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
   <h1 style="font-size:22px;margin-top:20px">J.A.R.V.I.S.</h1>
   <p>Configuración inicial. Estos datos se guardan solo en este teléfono.</p>
   <label>Cerebro</label>
-  <select id="be"><option value="claude">Claude (nube, mejor calidad, requiere clave de API)</option><option value="local">Local en el teléfono (gratis, sin clave, más limitado)</option></select>
+  <select id="be"><option value="claude">Claude (nube, mejor calidad, requiere clave de API)</option><option value="gemini">Gemini (gratis con clave de Google AI Studio)</option><option value="local">Local en el teléfono (gratis, sin clave, más limitado)</option></select>
   <div id="lmbox" class="hide"><label>Tamaño del modelo local</label>
   <select id="lm"><option value="light">Ligero (~400 MB, más rápido, más torpe)</option><option value="good">Mejor (~1 GB)</option><option value="max">Máximo (~2 GB, iPhone Pro reciente)</option></select>
   <p>Se descarga una sola vez (con Wi-Fi) y queda guardado. Requiere iOS 26 o superior (WebGPU).</p></div>
+  <div id="gbox" class="hide"><label>Clave de API de Gemini (aistudio.google.com → Get API key)</label>
+  <input id="gk" type="password" placeholder="AIza…" autocomplete="off" autocapitalize="off">
+  <p>Gratis, sin tarjeta, con límites diarios. En la versión gratuita Google puede usar tus conversaciones para mejorar sus productos.</p></div>
   <div id="keybox"><label>Clave de API de Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off">
   <p>Consejo: crea una clave exclusiva para esta app y ponle un límite de gasto mensual en la consola.</p></div>
@@ -95,13 +98,13 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem("jv_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v){ try { localStorage.setItem("jv_" + k, JSON.stringify(v)); } catch {} }
 };
-const S = { backend: store.get("backend", "claude"), lm: store.get("lm", "good"), key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
+const S = { backend: store.get("backend", "claude"), gkey: store.get("gkey", ""), lm: store.get("lm", "good"), key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
   tasks: store.get("tasks", []), notes: store.get("notes", []), facts: store.get("facts", []), timers: store.get("timers", []),
   log: store.get("log", []), hist: [], state: "idle" };
 const MODEL = "claude-sonnet-5-5", FAST = "claude-haiku-5-5";
 const uid = () => Math.random().toString(36).slice(2, 8);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-const save = () => ["tasks","notes","facts","timers","name","web","key","backend","lm"].forEach(k => store.set(k, S[k]));
+const save = () => ["tasks","notes","facts","timers","name","web","key","backend","lm","gkey"].forEach(k => store.set(k, S[k]));
 const fmt = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s/60), r = s%60; return m + ":" + String(r).padStart(2, "0"); };
 const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -264,7 +267,7 @@ function system(){
     "Eres J.A.R.V.I.S., el asistente personal de IA del usuario, al estilo del de Iron Man: educado, ingenioso, con humor seco, eficiente y leal. Llama al usuario \"" + S.name + "\". Responde en el idioma del usuario (por defecto español).",
     "Tus respuestas se leen en voz alta: sé breve (1 a 3 frases salvo que pidan detalle), natural, sin markdown, listas ni emojis.",
     "Usa tus herramientas para tareas, notas, memoria, temporizadores y para abrir apps (open_app; tras llamarla dile que toque el botón que aparece). Si el usuario cuenta algo personal y duradero o te corrige, usa remember sin que te lo pidan.",
-    S.web ? "Tienes búsqueda web: úsala para clima, noticias, deportes, precios o datos recientes, y resume en 1 a 3 frases." : "No tienes internet; si piden datos actuales, dilo con honestidad.",
+    (S.web && (S.backend !== "gemini" || gSearch)) ? "Tienes búsqueda web: úsala para clima, noticias, deportes, precios o datos recientes, y resume en 1 a 3 frases." : "No tienes internet; si piden datos actuales, dilo con honestidad.",
     "Razona con cuidado en problemas difíciles. Nunca inventes datos.",
     "", "[ESTADO]", "Fecha y hora: " + new Date().toLocaleString("es", { dateStyle:"full", timeStyle:"short" }),
     "Tareas: " + (S.tasks.map(t => (t.done ? "[hecha] " : "[pendiente] ") + t.text).join("; ") || "ninguna"),
@@ -410,6 +413,52 @@ async function localAsk(text, bubble){
   const r = await eng.chat.completions.create({ messages:msgs, temperature:.6, max_tokens:200 });
   return (r.choices[0].message.content || "").trim() || "No supe qué responder.";
 }
+/* ---------- Gemini (gratis) ---------- */
+const GM = "gemini-flash-latest", GM_ALT = "gemini-2.5-flash";
+let gSearch = false;
+async function gapi(model, body){
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method:"POST", headers:{ "content-type":"application/json", "x-goog-api-key":S.gkey }, body:JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
+  return j;
+}
+const upT = o => Array.isArray(o) ? o.map(upT) : (o && typeof o === "object") ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === "type" && typeof v === "string" ? v.toUpperCase() : upT(v)])) : o;
+const NEEDS_WEB = /(clima|tiempo hara|pronostico|llover|noticias|ultimas|hoy en|quien gano|resultado|marcador|partido|precio|cuesta|dolar|euro|bitcoin|actual|ultimo|estreno|busca|investiga|en internet|quien es|cuando sale)/;
+function gErr(e){
+  if (e.status === 429) return "Se agotó el límite gratuito de Gemini por ahora. Espera un rato o prueba mañana.";
+  if (e.status === 400 && /api key/i.test(e.message)) return "Tu clave de Gemini no es válida. Revísala en Ajustes.";
+  if (e.status === 403) return "Google rechazó la clave de Gemini. Revísala en Ajustes.";
+  return "Fallo de conexión con Gemini: " + e.message;
+}
+async function geminiAsk(text, imgB64){
+  const decl = TOOLS.map(({ name, description, input_schema }) => ({ name, description, parameters:upT(input_schema) }));
+  gSearch = S.web && !imgB64 && NEEDS_WEB.test(norm(text));
+  let tools = gSearch ? [{ google_search:{} }] : [{ functionDeclarations:decl }], model = GM;
+  const contents = S.hist.slice(-12).map(h => ({ role:h.role === "assistant" ? "model" : "user", parts:[{ text:h.content }] }));
+  const parts = [{ text }]; if (imgB64) parts.unshift({ inlineData:{ mimeType:"image/jpeg", data:imgB64 } });
+  contents.push({ role:"user", parts });
+  for (let i = 0; i < 6; i++) {
+    let res;
+    try { res = await gapi(model, { system_instruction:{ parts:[{ text:system() }] }, contents, tools, generationConfig:{ maxOutputTokens:1024 } }); }
+    catch (e) {
+      if (e.status === 404 && model === GM) { model = GM_ALT; continue; }
+      if (e.status === 400 && gSearch) { gSearch = false; tools = [{ functionDeclarations:decl }]; continue; }
+      throw e;
+    }
+    const cand = res.candidates && res.candidates[0];
+    if (!cand || !cand.content) return "No pude responder a eso, " + S.name + ".";
+    const ps = cand.content.parts || [], calls = ps.filter(p => p.functionCall);
+    if (calls.length) {
+      contents.push(cand.content);
+      contents.push({ role:"user", parts:calls.map(p => { const t = TOOLS.find(x => x.name === p.functionCall.name); let r;
+        try { r = t ? String(t.run(p.functionCall.args || {})) : "Herramienta desconocida."; } catch (e) { r = "Error: " + e.message; }
+        return { functionResponse:{ name:p.functionCall.name, response:{ result:r } } }; }) });
+      continue;
+    }
+    return ps.map(p => p.text || "").join(" ").trim();
+  }
+  return "Lo siento, me enredé con esa petición.";
+}
 async function ask(text, imgB64){
   text = text.trim(); if (!text || busy) return;
   busy = true; setState("thinking");
@@ -419,13 +468,13 @@ async function ask(text, imgB64){
     const msgs = S.hist.slice(-12).map(h => ({ role:h.role, content:h.content }));
     msgs.push({ role:"user", content: imgB64 ? [{ type:"image", source:{ type:"base64", media_type:"image/jpeg", data:imgB64 } }, { type:"text", text }] : text });
     if (S.backend === "local") reply = imgB64 ? "Para ver imágenes necesito el modo Claude, en Ajustes." : await localAsk(text, bubble);
-    else { const q = imgB64 ? null : localRoute(text); reply = q || (await converse(msgs)) || "Hecho."; }
+    else { const q = imgB64 ? null : localRoute(text); reply = q || (S.backend === "gemini" ? await geminiAsk(text, imgB64) : await converse(msgs)) || "Hecho."; }
     bubble.textContent = reply;
     S.hist.push({ role:"user", content:imgB64 ? text + " [mostró una imagen]" : text }, { role:"assistant", content:reply });
     S.log.push({ u:text.slice(0, 300), a:reply.slice(0, 300) }); S.log = S.log.slice(-60); store.set("log", S.log);
     if (S.backend !== "local") learn(text, reply);
   } catch (e) {
-    reply = e.status === 401 ? "Tu clave de API no es válida. Revísala en Ajustes." : e.status === 429 ? "Demasiadas peticiones. Dame un momento." : e.status === 402 || /credit|billing/i.test(e.message) ? "Tu cuenta de API no tiene saldo." : "Fallo de conexión: " + e.message;
+    reply = S.backend === "gemini" ? gErr(e) : e.status === 401 ? "Tu clave de API no es válida. Revísala en Ajustes." : e.status === 429 ? "Demasiadas peticiones. Dame un momento." : e.status === 402 || /credit|billing/i.test(e.message) ? "Tu cuenta de API no tiene saldo." : "Fallo de conexión: " + e.message;
     bubble.textContent = reply;
   }
   busy = false; $("#log").scrollTop = 1e9; await say(reply);
@@ -434,8 +483,9 @@ async function learn(user, reply){
   if (user.length < 12) return;
   try {
     const known = S.facts.map(f => f.text).join("; ") || "ninguno";
-    const r = await api({ model:FAST, max_tokens:300, messages:[{ role:"user", content:"Eres el módulo de memoria de un asistente personal. Del intercambio extrae como máximo 2 datos NUEVOS, duraderos y útiles sobre el usuario (gustos, personas, rutinas, metas, proyectos, preferencias, correcciones al asistente). Ignora trivialidades y lo ya conocido.\nYa conocido: " + known + "\n\nUsuario: " + user + "\nAsistente: " + reply + "\n\nResponde SOLO con un arreglo JSON de strings en español, o [] si no hay nada." }] });
-    const m = (r.content.map(b => b.text || "").join("")).match(/\[[\s\S]*\]/); if (!m) return;
+    const prompt = "Eres el módulo de memoria de un asistente personal. Del intercambio extrae como máximo 2 datos NUEVOS, duraderos y útiles sobre el usuario (gustos, personas, rutinas, metas, proyectos, preferencias, correcciones al asistente). Ignora trivialidades y lo ya conocido.\nYa conocido: " + known + "\n\nUsuario: " + user + "\nAsistente: " + reply + "\n\nResponde SOLO con un arreglo JSON de strings en español, o [] si no hay nada.";
+    const r = S.backend === "gemini" ? await gapi(GM, { contents:[{ role:"user", parts:[{ text:prompt }] }] }) : await api({ model:FAST, max_tokens:300, messages:[{ role:"user", content:prompt }] });
+    const m = (S.backend === "gemini" ? ((r.candidates && r.candidates[0] && r.candidates[0].content.parts || []).map(b => b.text || "").join("")) : r.content.map(b => b.text || "").join("")).match(/\[[\s\S]*\]/); if (!m) return;
     const add = JSON.parse(m[0]).filter(x => typeof x === "string" && x.trim().length > 3).map(x => x.trim().slice(0, 200))
       .filter(x => !S.facts.some(f => f.text.toLowerCase() === x.toLowerCase())).slice(0, 2);
     if (add.length) { add.forEach(x => S.facts.push({ id:uid(), text:x })); save(); addMsg("s", "🧠 Aprendí: " + add.join(" · ")); }
@@ -462,14 +512,15 @@ $("#b-mem").onclick = () => { renderMem(); $("#mem").classList.remove("hide"); }
 $("#memx").onclick = () => $("#mem").classList.add("hide");
 $("#wipe").onclick = () => { if ($("#wipe").dataset.s !== "1") { $("#wipe").dataset.s = "1"; $("#wipe").textContent = "¿Seguro? Toca otra vez"; return; }
   S.tasks = []; S.notes = []; S.facts = []; S.timers = []; S.log = []; S.hist = []; save(); store.set("log", []); $("#wipe").dataset.s = ""; $("#wipe").textContent = "Borrar toda mi memoria"; renderMem(); };
-$("#b-cfg").onclick = () => { $("#be").value = S.backend; $("#lm").value = S.lm; beUI(); $("#k").value = S.key; $("#n").value = S.name; $("#w").value = S.web ? "1" : "0"; $("#cancel").classList.remove("hide"); $("#setup").classList.remove("hide"); };
-function beUI(){ const l = $("#be").value === "local"; $("#lmbox").classList.toggle("hide", !l); $("#keybox").classList.toggle("hide", l); }
+$("#b-cfg").onclick = () => { $("#be").value = S.backend; $("#lm").value = S.lm; beUI(); $("#k").value = S.key; $("#gk").value = S.gkey; $("#n").value = S.name; $("#w").value = S.web ? "1" : "0"; $("#cancel").classList.remove("hide"); $("#setup").classList.remove("hide"); };
+function beUI(){ const v = $("#be").value; $("#lmbox").classList.toggle("hide", v !== "local"); $("#gbox").classList.toggle("hide", v !== "gemini"); $("#keybox").classList.toggle("hide", v !== "claude"); }
 $("#be").onchange = beUI;
 $("#cancel").onclick = () => $("#setup").classList.add("hide");
 $("#save").onclick = () => {
-  const loc = $("#be").value === "local", k = $("#k").value.trim();
-  if (!loc && !/^sk-ant-/.test(k)) { $("#err").textContent = "La clave debe empezar con sk-ant-"; return; }
-  S.backend = loc ? "local" : "claude"; S.lm = $("#lm").value; if (!loc) S.key = k; S.name = $("#n").value.trim() || "señor"; S.web = $("#w").value === "1"; save(); $("#err").textContent = "";
+  const be = $("#be").value, k = $("#k").value.trim(), gk = $("#gk").value.trim();
+  if (be === "claude" && !/^sk-ant-/.test(k)) { $("#err").textContent = "La clave de Claude debe empezar con sk-ant-"; return; }
+  if (be === "gemini" && !/^AIza[\w-]{20,}$/.test(gk)) { $("#err").textContent = "La clave de Gemini debe empezar con AIza"; return; }
+  S.backend = be; S.lm = $("#lm").value; if (be === "claude") S.key = k; if (be === "gemini") S.gkey = gk; S.name = $("#n").value.trim() || "señor"; S.web = $("#w").value === "1"; save(); $("#err").textContent = "";
   $("#setup").classList.add("hide");
   const h = new Date().getHours(), hi = h < 6 ? "Buenas noches" : h < 13 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";
   const msg = hi + ", " + S.name + ". Todos los sistemas operativos.";
@@ -481,9 +532,9 @@ setInterval(() => {
   if (due.length) { S.timers = S.timers.filter(t => t.end > Date.now()); save(); due.forEach(t => { const m = "Su temporizador “" + t.label + "” ha terminado, " + S.name + "."; addMsg("j", m); say(m); }); }
 }, 1000);
 S.log.slice(-6).forEach(x => S.hist.push({ role:"user", content:x.u }, { role:"assistant", content:x.a }));
-beUI(); if (S.key || S.backend === "local") $("#setup").classList.add("hide");
+beUI(); if (S.backend === "local" || (S.backend === "gemini" ? S.gkey : S.key)) $("#setup").classList.add("hide");
 fit(); requestAnimationFrame(frame); setState("idle");
-if (S.key || S.backend === "local") addMsg("s", "Pulsa “🎙 Jarvis: off” para activar la escucha.");
+if (S.backend === "local" || (S.backend === "gemini" ? S.gkey : S.key)) addMsg("s", "Pulsa “🎙 Jarvis: off” para activar la escucha.");
 </script>
 </body>
 </html>

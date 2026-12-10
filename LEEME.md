@@ -50,3 +50,9 @@ En Ajustes (⚙) elige "Local en el teléfono". Descarga un modelo pequeño de I
 - "Temporizador de 10 minutos" · "Recuérdame a las 5 de la tarde llamar a Juan" (suena solo si la app está abierta) · "Cancela los temporizadores"
 - "Agrega tarea …" · "Ya hice …" · "Borra la tarea …" · "Anota: …" · "Mis tareas" · "Recuerda que …" · "Olvida que …" · "Qué sabes de mí"
 Modelo local "Máximo" (~2 GB): el más capaz; pensado para iPhone Pro recientes (como el 16 Pro). Si Safari se cierra al cargarlo, usa "Mejor".
+
+## Cerebro Gemini (gratis)
+1. Entra a aistudio.google.com con tu cuenta de Google → **Get API key** → Create API key.
+2. En la app: ⚙ → Cerebro: **Gemini** → pega la clave (empieza con `AIza`) → Guardar.
+- Gratis con límites diarios; si se agotan, la app lo avisa. En la versión gratuita Google puede usar tus conversaciones.
+- Entiende fotos (📷) y busca en internet cuando preguntas por clima, noticias, precios, resultados, etc.
