@@ -1,0 +1,37 @@
+# Jarvis para iPhone (app web instalable)
+
+No necesita Mac ni cuenta de desarrollador. Es una app web que se instala en la pantalla de inicio.
+Necesita estar alojada en una dirección **https** (el micrófono no funciona sin https).
+
+## 1. Subirla a internet (gratis, una vez)
+Opción A — GitHub Pages
+1. Crea una cuenta en github.com y un repositorio nuevo llamado `jarvis` (público).
+2. Sube los 5 archivos de esta carpeta: index.html, manifest.webmanifest, apple-touch-icon.png, icon-192.png, icon-512.png.
+3. Settings → Pages → Branch: main / root → Save.
+4. Tu dirección será https://TU-USUARIO.github.io/jarvis/
+
+Opción B — Netlify: entra a app.netlify.com/drop, arrastra la carpeta y te da una dirección https.
+
+> Ojo: tu dirección será pública. La clave de API NO va en los archivos: la pegas tú en el teléfono y se guarda solo ahí.
+
+## 2. Clave de API
+1. console.anthropic.com → API Keys → crea una clave exclusiva para esta app.
+2. Pon un límite de gasto mensual (Settings → Limits). Cada respuesta cuesta unos centavos o menos.
+
+## 3. Instalar en el iPhone
+1. Abre la dirección en **Safari**.
+2. Compartir → **Añadir a pantalla de inicio**.
+3. Ábrela, pega la clave, tu nombre y pulsa "Guardar y activar".
+4. Acepta los permisos de **Micrófono** y **Reconocimiento de voz**.
+5. Pulsa "🎙 Jarvis: off" para activarlo y di "Jarvis, ¿qué hora es?".
+
+Si dictar no funciona desde el icono de pantalla de inicio, ábrela como pestaña normal de Safari (algunas versiones de iOS limitan el reconocimiento de voz en apps instaladas). Revisa también Ajustes → General → Teclado → Habilitar dictado.
+
+## Límites reales de iOS
+- Escucha solo con la app abierta y la pantalla encendida (déjalo cargando en un soporte). Con el iPhone bloqueado o en segundo plano, iOS corta el micrófono; eso solo lo resuelve una app nativa de Xcode.
+- La voz es la del sistema (Ajustes → Accesibilidad → Contenido hablado → Voces: descarga una voz en español "Mejorada").
+
+## Abrir aplicaciones
+Dile "Jarvis, abre WhatsApp" y aparece un botón **▶ Abrir WhatsApp**: tócalo y se abre (iOS obliga a que tú toques; ninguna página web puede abrir apps sola).
+- Conoce las apps más comunes (WhatsApp, Instagram, Spotify, Mapas, YouTube, TikTok, Telegram, Netflix, Uber, Gmail, Música, Fotos, Notas, etc.). También: "llama al 555…", "manda un correo a…".
+- **Cualquier otra app:** crea en la app Atajos un atajo llamado `Abrir NOMBRE` (por ejemplo `Abrir Banorte`) con la acción "Abrir app" → elige la app. Jarvis lo ejecutará con el mismo botón.
