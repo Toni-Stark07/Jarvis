@@ -46,7 +46,7 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
 </head>
 <body>
 <header>
-  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v8</span><div class="sp"></div>
+  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v9</span><div class="sp"></div>
   <button class="btn" id="b-gps">📍</button>
   <button class="btn" id="b-mem">🧠</button>
   <button class="btn" id="b-cfg">⚙</button>
@@ -76,12 +76,17 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
   <p>Consejo: crea una clave exclusiva para esta app y ponle un límite de gasto mensual en la consola.</p></div>
   <label>¿Cómo te llamo?</label>
   <input id="n" type="text" value="señor" autocapitalize="off">
-  <label>Voz de Jarvis</label>
+  <label>Motor de voz</label>
+  <select id="ve"><option value="sys">Voz del iPhone (gratis)</option><option value="eleven">ElevenLabs (voz realista, con tu clave)</option></select>
+  <div id="xbox" class="hide"><label>Clave de API de ElevenLabs</label><input id="xk" type="password" placeholder="Pega aquí tu clave" autocomplete="off" autocapitalize="off">
+  <label>ID de la voz (Voice ID)</label><input id="xv" type="text" placeholder="El código de la voz que elijas" autocapitalize="off">
+  <p>En elevenlabs.io → Voices → Voice Library elige una voz (para un estilo Jarvis busca “British”, “butler”, “calm”, “assistant”), pulsa “Add to my voices” y copia su Voice ID. La clave está en Developers → API Keys. El plan gratis da unos 10 000 caracteres al mes; si se acaban o falla, Jarvis usa la voz del iPhone.</p></div>
+  <div id="sysbox"><label>Voz de Jarvis</label>
   <select id="vo"></select>
   <label>Velocidad: <span id="rv"></span></label><input id="rr" type="range" min="0.7" max="1.4" step="0.05" style="width:100%">
-  <label>Tono (grave ↔ agudo): <span id="pv"></span></label><input id="pp" type="range" min="0.5" max="1.5" step="0.05" style="width:100%">
-  <p><button class="btn" id="vt" type="button">▶ Probar voz</button></p>
+  <label>Tono (grave ↔ agudo): <span id="pv"></span></label><input id="pp" type="range" min="0.5" max="1.5" step="0.05" style="width:100%"></div>
   <p>Para voces más naturales: Ajustes del iPhone → Accesibilidad → Contenido hablado → Voces → Español → descarga una “Mejorada” o “Premium”, y vuelve aquí a elegirla.</p>
+  <p><button class="btn" id="vt" type="button">▶ Probar voz</button></p>
   <label>Búsqueda en internet</label>
   <select id="w"><option value="1">Activada</option><option value="0">Desactivada</option></select>
   <p style="margin-top:20px"><button class="btn" id="save" style="width:100%;padding:14px;font-size:15px">Guardar y activar a Jarvis</button></p>
@@ -105,13 +110,13 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem("jv_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v){ try { localStorage.setItem("jv_" + k, JSON.stringify(v)); } catch {} }
 };
-const S = { vo: store.get("vo", ""), rate: store.get("rate", 1), pitch: store.get("pitch", .9), places: store.get("places", {}), backend: store.get("backend", "claude"), gkey: store.get("gkey", ""), lm: store.get("lm", "good"), key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
+const S = { ve: store.get("ve", "sys"), xkey: store.get("xkey", ""), xvoice: store.get("xvoice", ""), vo: store.get("vo", ""), rate: store.get("rate", 1), pitch: store.get("pitch", .9), places: store.get("places", {}), backend: store.get("backend", "claude"), gkey: store.get("gkey", ""), lm: store.get("lm", "good"), key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
   tasks: store.get("tasks", []), notes: store.get("notes", []), facts: store.get("facts", []), timers: store.get("timers", []),
   log: store.get("log", []), hist: [], state: "idle" };
 const MODEL = "claude-sonnet-5-5", FAST = "claude-haiku-5-5";
 const uid = () => Math.random().toString(36).slice(2, 8);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-const save = () => ["tasks","notes","facts","timers","name","web","key","backend","lm","gkey","places","vo","rate","pitch"].forEach(k => store.set(k, S[k]));
+const save = () => ["tasks","notes","facts","timers","name","web","key","backend","lm","gkey","places","vo","rate","pitch","ve","xkey","xvoice"].forEach(k => store.set(k, S[k]));
 const fmt = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s/60), r = s%60; return m + ":" + String(r).padStart(2, "0"); };
 const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -152,7 +157,27 @@ function frame(){
 /* ---------- voz de salida ---------- */
 let speaking = false, speakStart = 0, ignoreUntil = 0, armedUntil = 0;
 function pickVoice(){ if (S.vo) { const v0 = speechSynthesis.getVoices().find(v => v.voiceURI === S.vo || v.name === S.vo); if (v0) return v0; } const vs = speechSynthesis.getVoices().filter(v => /^es/i.test(v.lang)); return vs.find(v => /jorge|diego|juan|pablo|male/i.test(v.name)) || vs.find(v => /es-MX|es-US/i.test(v.lang)) || vs[0] || null; }
-function speakRaw(text){
+let actx = null, curSrc = null, xWarned = false;
+function unlockAudio(){ try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== "running") actx.resume(); } catch {} }
+addEventListener("pointerdown", unlockAudio);
+function stopSpeak(){ try { speechSynthesis.cancel(); } catch {} try { curSrc && curSrc.stop(); } catch {} }
+async function elevenSpeak(text){
+  unlockAudio();
+  const r = await fetch("https://api.elevenlabs.io/v1/text-to-speech/" + encodeURIComponent(S.xvoice) + "?output_format=mp3_44100_128", { method:"POST",
+    headers:{ "xi-api-key":S.xkey, "content-type":"application/json", accept:"audio/mpeg" },
+    body:JSON.stringify({ text, model_id:"eleven_flash_v2_5", language_code:"es", voice_settings:{ stability:.5, similarity_boost:.8 } }) });
+  if (!r.ok) { let m = "HTTP " + r.status; try { const j = await r.json(); const d = j.detail; m = (d && (d.message || (typeof d === "string" ? d : ""))) || m; } catch {} throw new Error(m); }
+  const buf = await actx.decodeAudioData(await r.arrayBuffer());
+  await new Promise(res => { const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination); curSrc = src; src.onended = () => { curSrc = null; res(); }; src.start(); });
+}
+async function speakRaw(text){
+  if (S.ve === "eleven" && S.xkey && S.xvoice) {
+    try { await elevenSpeak(text); return; }
+    catch (e) { if (!xWarned) { xWarned = true; addMsg("s", "ElevenLabs no respondió (" + e.message + "). Uso la voz del teléfono."); } }
+  }
+  return sysSpeak(text);
+}
+function sysSpeak(text){
   return new Promise(res => {
     try {
       speechSynthesis.cancel();
@@ -220,7 +245,7 @@ function handleHeard(text){
   if (cmd === null) { showHeard("Oí: “" + text + "” (sin “Jarvis”)"); return; }
   armedUntil = 0;
   if (/^(adios|hasta luego|eso es todo|nos vemos)/.test(norm(cmd))) { const r = "Hasta luego, " + S.name + "."; addMsg("j", r); say(r); return; }
-  if (/^(callate|silencio|para|detente|cancela|basta)\b/.test(norm(cmd))) { try { speechSynthesis.cancel(); } catch {} return; }
+  if (/^(callate|silencio|para|detente|cancela|basta)\b/.test(norm(cmd))) { stopSpeak(); return; }
   ask(cmd);
 }
 $("#wake").onclick = () => {
@@ -551,14 +576,16 @@ $("#file").onchange = async e => {
 };
 
 /* ---------- arranque / ajustes ---------- */
-$("#f").onsubmit = e => { e.preventDefault(); const v = $("#in").value; $("#in").value = ""; try { speechSynthesis.cancel(); } catch {} ask(v); };
+$("#f").onsubmit = e => { e.preventDefault(); const v = $("#in").value; $("#in").value = ""; stopSpeak(); ask(v); };
 $("#b-mem").onclick = () => { renderMem(); $("#mem").classList.remove("hide"); };
 $("#memx").onclick = () => $("#mem").classList.add("hide");
 $("#wipe").onclick = () => { if ($("#wipe").dataset.s !== "1") { $("#wipe").dataset.s = "1"; $("#wipe").textContent = "¿Seguro? Toca otra vez"; return; }
   S.tasks = []; S.notes = []; S.facts = []; S.timers = []; S.log = []; S.hist = []; save(); store.set("log", []); $("#wipe").dataset.s = ""; $("#wipe").textContent = "Borrar toda mi memoria"; renderMem(); };
-$("#b-cfg").onclick = () => { fillVoices(); $("#rr").value = S.rate; $("#pp").value = S.pitch; $("#rv").textContent = S.rate; $("#pv").textContent = S.pitch; $("#be").value = S.backend; $("#lm").value = S.lm; beUI(); $("#k").value = S.key; $("#gk").value = S.gkey; $("#n").value = S.name; $("#w").value = S.web ? "1" : "0"; $("#cancel").classList.remove("hide"); $("#setup").classList.remove("hide"); };
+$("#b-cfg").onclick = () => { fillVoices(); $("#ve").value = S.ve; $("#xk").value = S.xkey; $("#xv").value = S.xvoice; xUI(); $("#rr").value = S.rate; $("#pp").value = S.pitch; $("#rv").textContent = S.rate; $("#pv").textContent = S.pitch; $("#be").value = S.backend; $("#lm").value = S.lm; beUI(); $("#k").value = S.key; $("#gk").value = S.gkey; $("#n").value = S.name; $("#w").value = S.web ? "1" : "0"; $("#cancel").classList.remove("hide"); $("#setup").classList.remove("hide"); };
 function beUI(){ const v = $("#be").value; $("#lmbox").classList.toggle("hide", v !== "local"); $("#gbox").classList.toggle("hide", v !== "gemini"); $("#keybox").classList.toggle("hide", v !== "claude"); }
 $("#be").onchange = beUI;
+function xUI(){ const e = $("#ve").value === "eleven"; $("#xbox").classList.toggle("hide", !e); $("#sysbox").classList.toggle("hide", e); }
+$("#ve").onchange = xUI;
 function fillVoices(){
   const sel = $("#vo"), all = speechSynthesis.getVoices(), es = all.filter(v => /^es/i.test(v.lang)), list = es.length ? es : all;
   sel.replaceChildren(); const d = el("option", "", "Automática"); d.value = ""; sel.appendChild(d);
@@ -567,13 +594,13 @@ function fillVoices(){
 }
 try { speechSynthesis.onvoiceschanged = fillVoices; } catch {}
 $("#rr").oninput = () => $("#rv").textContent = $("#rr").value; $("#pp").oninput = () => $("#pv").textContent = $("#pp").value;
-$("#vt").onclick = () => { S.vo = $("#vo").value; S.rate = +$("#rr").value; S.pitch = +$("#pp").value; speakRaw("Hola " + ($("#n").value || S.name) + ". Así sueno ahora."); };
+$("#vt").onclick = () => { S.ve = $("#ve").value; S.xkey = $("#xk").value.trim(); S.xvoice = $("#xv").value.trim(); xWarned = false; S.vo = $("#vo").value; S.rate = +$("#rr").value; S.pitch = +$("#pp").value; speakRaw("Hola " + ($("#n").value || S.name) + ". Así sueno ahora."); };
 $("#cancel").onclick = () => $("#setup").classList.add("hide");
 $("#save").onclick = () => {
   const be = $("#be").value, k = $("#k").value.trim(), gk = $("#gk").value.trim();
   if (be === "claude" && !/^sk-ant-/.test(k)) { $("#err").textContent = "La clave de Claude debe empezar con sk-ant-"; return; }
   if (be === "gemini" && !/^[\w.\-]{20,}$/.test(gk)) { $("#err").textContent = "Esa clave no parece válida: copia la clave completa, sin espacios."; return; }
-  S.vo = $("#vo").value; S.rate = +$("#rr").value; S.pitch = +$("#pp").value; S.backend = be; S.lm = $("#lm").value; if (be === "claude") S.key = k; if (be === "gemini") S.gkey = gk; S.name = $("#n").value.trim() || "señor"; S.web = $("#w").value === "1"; save(); $("#err").textContent = "";
+  S.ve = $("#ve").value; S.xkey = $("#xk").value.trim(); S.xvoice = $("#xv").value.trim(); xWarned = false; S.vo = $("#vo").value; S.rate = +$("#rr").value; S.pitch = +$("#pp").value; S.backend = be; S.lm = $("#lm").value; if (be === "claude") S.key = k; if (be === "gemini") S.gkey = gk; S.name = $("#n").value.trim() || "señor"; S.web = $("#w").value === "1"; save(); $("#err").textContent = "";
   $("#setup").classList.add("hide");
   const h = new Date().getHours(), hi = h < 6 ? "Buenas noches" : h < 13 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";
   const msg = hi + ", " + S.name + ". Todos los sistemas operativos.";
