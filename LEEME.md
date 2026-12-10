@@ -42,3 +42,11 @@ En Ajustes (⚙) elige "Local en el teléfono". Descarga un modelo pequeño de I
 - Es mucho menos capaz que Claude: respuestas cortas, puede equivocarse, sin internet ni fotos.
 - Siempre funcionan sin IA: abrir apps, temporizadores, tareas, notas, "recuerda que…", hora y fecha.
 - El reconocimiento de voz de iOS puede seguir necesitando conexión.
+
+## Órdenes que Jarvis entiende sin IA (siempre, también sin internet)
+- "Abre WhatsApp" · "Pon salsa en Spotify" · "Busca X en YouTube/Google/Mapas" · "Pon música" · "Llévame a …" / "Cómo llego a …"
+- "Llama al 555 123 4567" · "Manda un mensaje al 555… que ya voy" (o "WhatsApp"). Para llamar por nombre crea un Atajo llamado `Llamar a NOMBRE`.
+- "Cuánto es 15 por 8" · "el 20% de 150" · "Tira un dado" · "Cara o cruz"
+- "Temporizador de 10 minutos" · "Recuérdame a las 5 de la tarde llamar a Juan" (suena solo si la app está abierta) · "Cancela los temporizadores"
+- "Agrega tarea …" · "Ya hice …" · "Borra la tarea …" · "Anota: …" · "Mis tareas" · "Recuerda que …" · "Olvida que …" · "Qué sabes de mí"
+Modelo local "Máximo" (~2 GB): el más capaz; pensado para iPhone Pro recientes (como el 16 Pro). Si Safari se cierra al cargarlo, usa "Mejor".

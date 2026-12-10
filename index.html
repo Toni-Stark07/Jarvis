@@ -65,7 +65,7 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
   <label>Cerebro</label>
   <select id="be"><option value="claude">Claude (nube, mejor calidad, requiere clave de API)</option><option value="local">Local en el teléfono (gratis, sin clave, más limitado)</option></select>
   <div id="lmbox" class="hide"><label>Tamaño del modelo local</label>
-  <select id="lm"><option value="light">Ligero (~400 MB, más rápido, más torpe)</option><option value="good">Mejor (~1 GB, necesita iPhone reciente)</option></select>
+  <select id="lm"><option value="light">Ligero (~400 MB, más rápido, más torpe)</option><option value="good">Mejor (~1 GB)</option><option value="max">Máximo (~2 GB, iPhone Pro reciente)</option></select>
   <p>Se descarga una sola vez (con Wi-Fi) y queda guardado. Requiere iOS 26 o superior (WebGPU).</p></div>
   <div id="keybox"><label>Clave de API de Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off">
@@ -315,7 +315,7 @@ async function ensureEngine(bubble){
     if (!navigator.gpu) throw new Error("nogpu");
     const wl = await import("https://esm.run/@mlc-ai/web-llm");
     const ids = wl.prebuiltAppConfig.model_list.map(m => m.model_id);
-    const want = S.lm === "good" ? [/Qwen2\.5-1\.5B-Instruct-q4f16_1/, /Qwen2\.5-0\.5B-Instruct-q4f16_1/] : [/Qwen2\.5-0\.5B-Instruct-q4f16_1/, /Qwen2\.5-1\.5B-Instruct-q4f16_1/];
+    const want = S.lm === "max" ? [/Qwen2\.5-3B-Instruct-q4f16_1/, /Qwen2\.5-1\.5B-Instruct-q4f16_1/] : S.lm === "good" ? [/Qwen2\.5-1\.5B-Instruct-q4f16_1/, /Qwen2\.5-0\.5B-Instruct-q4f16_1/] : [/Qwen2\.5-0\.5B-Instruct-q4f16_1/, /Qwen2\.5-1\.5B-Instruct-q4f16_1/];
     let id = null; for (const re of want) { id = ids.find(x => re.test(x)); if (id) break; }
     if (!id) throw new Error("nomodel");
     engine = await wl.CreateMLCEngine(id, { initProgressCallback: r => { if (bubble) bubble.textContent = "Cargando mi cerebro local… " + Math.round((r.progress || 0) * 100) + "% (solo la primera vez)"; } });
@@ -323,17 +323,80 @@ async function ensureEngine(bubble){
   })();
   try { return await loading; } finally { loading = null; }
 }
+function parseWhen(n){
+  const m = n.match(/a las (\d{1,2})(?:[: ](\d{2}))?\s*(am|pm|de la manana|de la tarde|de la noche|de la madrugada)?/); if (!m) return null;
+  let h = +m[1], mi = +(m[2] || 0); const ap = m[3] || "";
+  if (/pm|tarde|noche/.test(ap) && h < 12) h += 12; if (/am|manana|madrugada/.test(ap) && h === 12) h = 0;
+  if (h > 23 || mi > 59) return null;
+  const rest = n.replace(m[0], " "), d = new Date(); d.setHours(h, mi, 0, 0);
+  if (/\bmanana\b/.test(rest)) d.setDate(d.getDate() + 1); else if (d <= new Date()) d.setDate(d.getDate() + 1);
+  return { end:d.getTime(), rest, when:d };
+}
+function calc(expr){
+  let e = expr.replace(/^(?:el|la|los)\s+/, "").replace(/,/g, ".");
+  e = e.replace(/(\d+(?:\.\d+)?)\s*(?:%|por ciento)\s*de\s*(\d+(?:\.\d+)?)/g, "($1/100*$2)");
+  e = e.replace(/multiplicado por|\bpor\b|\bx\b/g, "*").replace(/dividido (?:entre|por)|\bentre\b/g, "/").replace(/\bmas\b/g, "+").replace(/\bmenos\b/g, "-").replace(/elevado a/g, "**");
+  if (!/^[\d+\-*\/().\s]+$/.test(e) || !/\d/.test(e)) return null;
+  try { const v = Function('"use strict";return (' + e + ")")(); return Number.isFinite(v) ? String(Math.round(v * 1e6) / 1e6) : null; } catch { return null; }
+}
 function localRoute(text){
-  const n = norm(text).replace(/[¿?¡!.,]/g, " ").replace(/\s+/g, " ").trim(), run = (nm, a) => TOOLS.find(t => t.name === nm).run(a);
+  const n = norm(text).replace(/[¿?¡!]/g, " ").replace(/[.,;:](?!\d)/g, " ").replace(/\s+/g, " ").trim(), run = (nm, a) => TOOLS.find(t => t.name === nm).run(a);
+  const local = S.backend === "local", has = (arr, q) => arr.filter(x => norm(x.text).includes(q));
+  const go = (label, href, say_) => { openApp(label, href); return say_ || ("Listo, toca el botón para abrir " + label + "."); };
   let m;
-  if ((m = n.match(/^(?:abre|abrir|abreme|lanza|inicia|ejecuta)(?: la| el)?(?: app| aplicacion)?(?: de)? (.+)$/))) { openApp(m[1], ""); return "Listo, toca el botón para abrir " + m[1] + "."; }
-  if ((m = n.match(/(?:temporizador|alarma|avisame|recuerdame|cuenta atras).*?(\d+)\s*(segundo|seg|minuto|min|hora)/))) { const k = +m[1] * (/^h/.test(m[2]) ? 3600 : /^m/.test(m[2]) ? 60 : 1); run("set_timer", { seconds:k, label:"Temporizador" }); return "Temporizador de " + m[1] + " " + m[2] + (+m[1] === 1 ? "" : "s") + " iniciado."; }
+  // --- cancelar / listar ---
+  if (/(cancela|borra|quita|elimina).*(temporizador|alarma|recordatorio|cuenta atras)/.test(n)) { const k = S.timers.length; S.timers = []; save(); return k ? "Cancelé " + k + " temporizador" + (k > 1 ? "es" : "") + "." : "No hay temporizadores activos."; }
+  if (/(mis tareas|que tengo pendiente|tareas pendientes|que me falta hacer)/.test(n)) { const p = S.tasks.filter(t => !t.done); return p.length ? "Tiene " + p.length + " pendiente" + (p.length > 1 ? "s" : "") + ": " + p.map(t => t.text).join(", ") + "." : "No tiene tareas pendientes."; }
+  if (/^(mis notas|lee mis notas|que notas tengo)/.test(n)) return S.notes.length ? "Sus notas: " + S.notes.map(t => t.text).join("; ") + "." : "No tiene notas.";
+  if (/(que sabes de mi|que recuerdas de mi|que sabes sobre mi)/.test(n)) return S.facts.length ? "Sé que " + S.facts.map(t => t.text).join("; ") + "." : "Aún no sé nada de usted. Dígame “recuerda que…”.";
+  // --- tareas / notas / memoria ---
+  if ((m = n.match(/^(?:borra|elimina|quita|saca)\s+(?:la\s+)?tarea\s+(.+)$/))) { const k = has(S.tasks, m[1]); S.tasks = S.tasks.filter(x => !k.includes(x)); save(); return k.length ? "Tarea eliminada." : "No encontré esa tarea."; }
+  if ((m = n.match(/^(?:borra|elimina|quita)\s+(?:la\s+)?nota\s+(.+)$/))) { const k = has(S.notes, m[1]); S.notes = S.notes.filter(x => !k.includes(x)); save(); return k.length ? "Nota eliminada." : "No encontré esa nota."; }
+  if ((m = n.match(/^(?:completa|termina|marca)\s+(?:la\s+)?tarea\s+(.+?)(?:\s+como\s+(?:hecha|terminada|lista))?$/)) || (m = n.match(/^ya (?:hice|termine|complete|acabe)\s+(?:de\s+|con\s+)?(?:la\s+tarea\s+)?(.+)$/))) { const k = has(S.tasks, m[1]); if (!k.length) return null; k.forEach(x => x.done = true); save(); return "Perfecto, marcada como hecha: " + k[0].text + "."; }
   if ((m = text.match(/^(?:anota|apunta|nota)[:\s]+(.+)/i))) return run("add_note", { text:m[1] });
-  if ((m = text.match(/^(?:agrega|añade|anade|pon|crea)\s+(?:la\s+|una\s+)?tarea[:\s]+(.+)/i))) return run("add_task", { text:m[1] });
+  if ((m = text.match(/^(?:agrega|añade|anade|pon|crea|apunta)\s+(?:la\s+|una\s+)?tarea[:\s]+(.+)/i))) return run("add_task", { text:m[1] });
   if ((m = text.match(/^recuerda que\s+(.+)/i))) return run("remember", { fact:m[1] });
-  if (/(mis tareas|que tengo pendiente|tareas pendientes)/.test(n)) { const p = S.tasks.filter(t => !t.done); return p.length ? "Tiene " + p.length + " pendiente" + (p.length > 1 ? "s" : "") + ": " + p.map(t => t.text).join(", ") + "." : "No tiene tareas pendientes."; }
-  if (/que hora es|dime la hora/.test(n)) return "Son las " + new Date().toLocaleTimeString("es", { timeStyle:"short" }) + ", " + S.name + ".";
-  if (/que dia es|que fecha|fecha de hoy/.test(n)) return "Hoy es " + new Date().toLocaleDateString("es", { dateStyle:"full" }) + ".";
+  if ((m = n.match(/^olvida que\s+(.+)$/))) { const k = has(S.facts, m[1]); S.facts = S.facts.filter(x => !k.includes(x)); save(); return k.length ? "Olvidado." : "No tenía eso guardado."; }
+  // --- temporizadores y recordatorios ---
+  if ((m = n.match(/(?:temporizador|alarma|avisame|recuerdame|cuenta atras).*?(?:en\s+)?(\d+)\s*(segundos?|seg|minutos?|min|horas?|h)\b/)) || (m = n.match(/^(?:en\s+)(\d+)\s*(segundos?|seg|minutos?|min|horas?|h)\s+(?:avisame|recuerdame).*/))) {
+    const k = +m[1] * (/^h/.test(m[2]) ? 3600 : /^m/.test(m[2]) ? 60 : 1); const lab = n.replace(m[0], " ").replace(/\b(recuerdame|avisame|que|de|para|en|un|el|temporizador|alarma)\b/g, " ").replace(/\s+/g, " ").trim();
+    run("set_timer", { seconds:k, label:lab || "Temporizador" }); return "Listo, le aviso en " + m[1] + " " + m[2] + "."; }
+  if (/(recuerdame|avisame|alarma|despiertame)/.test(n) && (m = parseWhen(n))) {
+    const lab = m.rest.replace(/\b(recuerdame|avisame|pon(?:me)?|una|alarma|despiertame|que|de|para|manana|hoy)\b/g, " ").replace(/\s+/g, " ").trim() || "Recordatorio";
+    S.timers.push({ id:uid(), label:lab, end:m.end }); save();
+    return "Anotado: le aviso " + (m.when.getDate() !== new Date().getDate() ? "mañana " : "") + "a las " + m.when.toLocaleTimeString("es", { hour:"2-digit", minute:"2-digit" }) + ". Debe tener la app abierta para que le suene."; }
+  // --- cuentas, hora, fecha, juegos ---
+  if ((m = n.match(/^(?:cuanto es|cuanto son|calcula|dime cuanto es|resuelve|cuanto da)\s+(.+)$/))) { const r = calc(m[1]); if (r !== null) return "El resultado es " + r + "."; }
+  if (/que hora es|dime la hora|hora actual/.test(n)) return "Son las " + new Date().toLocaleTimeString("es", { timeStyle:"short" }) + ", " + S.name + ".";
+  if (/que dia es|que fecha|fecha de hoy|a que dia estamos/.test(n)) return "Hoy es " + new Date().toLocaleDateString("es", { dateStyle:"full" }) + ".";
+  if (/(tira|lanza|tirame) (un )?dado/.test(n)) return "Salió un " + (1 + Math.floor(Math.random() * 6)) + ".";
+  if (/(cara o cruz|tira una moneda|lanza una moneda)/.test(n)) return Math.random() < .5 ? "Cara." : "Cruz.";
+  // --- llamadas y mensajes ---
+  if ((m = text.match(/^(?:llama|llamar|marca|telefonea)\s+(?:al?\s+)?(.+)$/i))) {
+    const dig = m[1].replace(/[^\d+]/g, "");
+    if (dig.length >= 7) return go("Teléfono", "tel:" + dig, "Listo, toca el botón para llamar al " + dig + ".");
+    return go("Llamar a " + m[1], "shortcuts://run-shortcut?name=" + encodeURIComponent("Llamar a " + m[1]), "No puedo ver sus contactos. Dígame el número, o cree un Atajo llamado “Llamar a " + m[1] + "”.");
+  }
+  if ((m = text.match(/^(?:manda|envia|enviale|mandale)\s+(?:un\s+)?(mensaje|sms|whatsapp)\s+(?:al?\s+)?([\d\s+-]{7,})\s+(?:que\s+|diciendo\s+)?(.+)$/i))) {
+    const num = m[2].replace(/[^\d+]/g, ""), body = encodeURIComponent(m[3]);
+    return /whatsapp/i.test(m[1]) ? go("WhatsApp", "https://wa.me/" + num.replace("+", "") + "?text=" + body, "Listo, toca el botón y envía el mensaje.") : go("Mensajes", "sms:" + num + "&body=" + body, "Listo, toca el botón y envía el mensaje.");
+  }
+  // --- búsquedas y navegación ---
+  if ((m = n.match(/^(?:como llego a|llevame a|navega a|ruta a|direccion a|como ir a|como voy a)\s+(.+)$/))) return go("Mapas", "https://maps.apple.com/?dirflg=d&daddr=" + encodeURIComponent(m[1]), "Listo, toca el botón para ver la ruta a " + m[1] + ".");
+  if ((m = n.match(/^(?:busca|buscame|pon|reproduce|toca)\s+(.+?)\s+en\s+(youtube|google|spotify|mapas|maps)$/))) {
+    const q = encodeURIComponent(m[1]), w = m[2];
+    if (w === "youtube") return go("YouTube", "https://m.youtube.com/results?search_query=" + q, "Listo, toca el botón para ver “" + m[1] + "” en YouTube.");
+    if (w === "spotify") return go("Spotify", "spotify:search:" + q, "Listo, toca el botón para buscar “" + m[1] + "” en Spotify.");
+    if (w === "google") return go("Google", "https://www.google.com/search?q=" + q, "Listo, toca el botón para buscar en Google.");
+    return go("Mapas", "https://maps.apple.com/?q=" + q, "Listo, toca el botón para ver “" + m[1] + "” en Mapas.");
+  }
+  if (/^(?:pon|reproduce|toca)\s+(?:algo de\s+|una\s+)?(?:musica|cancion)$/.test(n)) return go("Música", "music://");
+  if ((m = n.match(/^(?:pon|reproduce|toca)\s+(?!la tarea|una tarea|alarma|temporizador)(.+)$/))) return go("YouTube", "https://m.youtube.com/results?search_query=" + encodeURIComponent(m[1]), "Listo, toca el botón para reproducir “" + m[1] + "”.");
+  if (local && (m = n.match(/^(?:busca|buscame|googlea|investiga)\s+(.+)$/))) return go("Google", "https://www.google.com/search?q=" + encodeURIComponent(m[1]), "No tengo internet en modo local; toca el botón para buscarlo en Google.");
+  // --- abrir apps ---
+  if ((m = n.match(/^(?:abre|abrir|abreme|lanza|inicia|ejecuta)(?: la| el)?(?: app| aplicacion)?(?: de)? (.+)$/))) {
+    const k = m[1].trim(); if (local || APPS[k] || Object.keys(APPS).some(x => k === x) || k.split(" ").length <= 2) return go(k, "");
+  }
   return null;
 }
 async function localAsk(text, bubble){
@@ -356,7 +419,7 @@ async function ask(text, imgB64){
     const msgs = S.hist.slice(-12).map(h => ({ role:h.role, content:h.content }));
     msgs.push({ role:"user", content: imgB64 ? [{ type:"image", source:{ type:"base64", media_type:"image/jpeg", data:imgB64 } }, { type:"text", text }] : text });
     if (S.backend === "local") reply = imgB64 ? "Para ver imágenes necesito el modo Claude, en Ajustes." : await localAsk(text, bubble);
-    else reply = (await converse(msgs)) || "Hecho.";
+    else { const q = imgB64 ? null : localRoute(text); reply = q || (await converse(msgs)) || "Hecho."; }
     bubble.textContent = reply;
     S.hist.push({ role:"user", content:imgB64 ? text + " [mostró una imagen]" : text }, { role:"assistant", content:reply });
     S.log.push({ u:text.slice(0, 300), a:reply.slice(0, 300) }); S.log = S.log.slice(-60); store.set("log", S.log);
