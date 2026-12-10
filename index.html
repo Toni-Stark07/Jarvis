@@ -46,7 +46,7 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
 </head>
 <body>
 <header>
-  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v4</span><div class="sp"></div>
+  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v5</span><div class="sp"></div>
   <button class="btn" id="b-mem">🧠</button>
   <button class="btn" id="b-cfg">⚙</button>
 </header>
@@ -68,7 +68,7 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
   <select id="lm"><option value="light">Ligero (~400 MB, más rápido, más torpe)</option><option value="good">Mejor (~1 GB)</option><option value="max">Máximo (~2 GB, iPhone Pro reciente)</option></select>
   <p>Se descarga una sola vez (con Wi-Fi) y queda guardado. Requiere iOS 26 o superior (WebGPU).</p></div>
   <div id="gbox" class="hide"><label>Clave de API de Gemini (aistudio.google.com → Get API key)</label>
-  <input id="gk" type="password" placeholder="AIza…" autocomplete="off" autocapitalize="off">
+  <input id="gk" type="password" placeholder="Pega aquí tu clave de Gemini" autocomplete="off" autocapitalize="off">
   <p>Gratis, sin tarjeta, con límites diarios. En la versión gratuita Google puede usar tus conversaciones para mejorar sus productos.</p></div>
   <div id="keybox"><label>Clave de API de Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off">
@@ -519,7 +519,7 @@ $("#cancel").onclick = () => $("#setup").classList.add("hide");
 $("#save").onclick = () => {
   const be = $("#be").value, k = $("#k").value.trim(), gk = $("#gk").value.trim();
   if (be === "claude" && !/^sk-ant-/.test(k)) { $("#err").textContent = "La clave de Claude debe empezar con sk-ant-"; return; }
-  if (be === "gemini" && !/^AIza[\w-]{20,}$/.test(gk)) { $("#err").textContent = "La clave de Gemini debe empezar con AIza"; return; }
+  if (be === "gemini" && !/^[\w.\-]{20,}$/.test(gk)) { $("#err").textContent = "Esa clave no parece válida: copia la clave completa, sin espacios."; return; }
   S.backend = be; S.lm = $("#lm").value; if (be === "claude") S.key = k; if (be === "gemini") S.gkey = gk; S.name = $("#n").value.trim() || "señor"; S.web = $("#w").value === "1"; save(); $("#err").textContent = "";
   $("#setup").classList.add("hide");
   const h = new Date().getHours(), hi = h < 6 ? "Buenas noches" : h < 13 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";
