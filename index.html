@@ -62,9 +62,14 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
 <div id="setup" class="ov">
   <h1 style="font-size:22px;margin-top:20px">J.A.R.V.I.S.</h1>
   <p>Configuración inicial. Estos datos se guardan solo en este teléfono.</p>
-  <label>Clave de API de Anthropic (console.anthropic.com)</label>
+  <label>Cerebro</label>
+  <select id="be"><option value="claude">Claude (nube, mejor calidad, requiere clave de API)</option><option value="local">Local en el teléfono (gratis, sin clave, más limitado)</option></select>
+  <div id="lmbox" class="hide"><label>Tamaño del modelo local</label>
+  <select id="lm"><option value="light">Ligero (~400 MB, más rápido, más torpe)</option><option value="good">Mejor (~1 GB, necesita iPhone reciente)</option></select>
+  <p>Se descarga una sola vez (con Wi-Fi) y queda guardado. Requiere iOS 26 o superior (WebGPU).</p></div>
+  <div id="keybox"><label>Clave de API de Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off">
-  <p>Consejo: crea una clave exclusiva para esta app y ponle un límite de gasto mensual en la consola.</p>
+  <p>Consejo: crea una clave exclusiva para esta app y ponle un límite de gasto mensual en la consola.</p></div>
   <label>¿Cómo te llamo?</label>
   <input id="n" type="text" value="señor" autocapitalize="off">
   <label>Búsqueda en internet</label>
@@ -90,13 +95,13 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem("jv_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v){ try { localStorage.setItem("jv_" + k, JSON.stringify(v)); } catch {} }
 };
-const S = { key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
+const S = { backend: store.get("backend", "claude"), lm: store.get("lm", "good"), key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
   tasks: store.get("tasks", []), notes: store.get("notes", []), facts: store.get("facts", []), timers: store.get("timers", []),
   log: store.get("log", []), hist: [], state: "idle" };
 const MODEL = "claude-sonnet-5-5", FAST = "claude-haiku-5-5";
 const uid = () => Math.random().toString(36).slice(2, 8);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-const save = () => ["tasks","notes","facts","timers","name","web","key"].forEach(k => store.set(k, S[k]));
+const save = () => ["tasks","notes","facts","timers","name","web","key","backend","lm"].forEach(k => store.set(k, S[k]));
 const fmt = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s/60), r = s%60; return m + ":" + String(r).padStart(2, "0"); };
 const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -301,6 +306,47 @@ async function converse(messages){
   return "Lo siento, me enredé con esa petición.";
 }
 let busy = false;
+/* ---------- cerebro local (en el teléfono) ---------- */
+let engine = null, loading = null;
+async function ensureEngine(bubble){
+  if (engine) return engine;
+  if (loading) return loading;
+  loading = (async () => {
+    if (!navigator.gpu) throw new Error("nogpu");
+    const wl = await import("https://esm.run/@mlc-ai/web-llm");
+    const ids = wl.prebuiltAppConfig.model_list.map(m => m.model_id);
+    const want = S.lm === "good" ? [/Qwen2\.5-1\.5B-Instruct-q4f16_1/, /Qwen2\.5-0\.5B-Instruct-q4f16_1/] : [/Qwen2\.5-0\.5B-Instruct-q4f16_1/, /Qwen2\.5-1\.5B-Instruct-q4f16_1/];
+    let id = null; for (const re of want) { id = ids.find(x => re.test(x)); if (id) break; }
+    if (!id) throw new Error("nomodel");
+    engine = await wl.CreateMLCEngine(id, { initProgressCallback: r => { if (bubble) bubble.textContent = "Cargando mi cerebro local… " + Math.round((r.progress || 0) * 100) + "% (solo la primera vez)"; } });
+    return engine;
+  })();
+  try { return await loading; } finally { loading = null; }
+}
+function localRoute(text){
+  const n = norm(text).replace(/[¿?¡!.,]/g, " ").replace(/\s+/g, " ").trim(), run = (nm, a) => TOOLS.find(t => t.name === nm).run(a);
+  let m;
+  if ((m = n.match(/^(?:abre|abrir|abreme|lanza|inicia|ejecuta)(?: la| el)?(?: app| aplicacion)?(?: de)? (.+)$/))) { openApp(m[1], ""); return "Listo, toca el botón para abrir " + m[1] + "."; }
+  if ((m = n.match(/(?:temporizador|alarma|avisame|recuerdame|cuenta atras).*?(\d+)\s*(segundo|seg|minuto|min|hora)/))) { const k = +m[1] * (/^h/.test(m[2]) ? 3600 : /^m/.test(m[2]) ? 60 : 1); run("set_timer", { seconds:k, label:"Temporizador" }); return "Temporizador de " + m[1] + " " + m[2] + (+m[1] === 1 ? "" : "s") + " iniciado."; }
+  if ((m = text.match(/^(?:anota|apunta|nota)[:\s]+(.+)/i))) return run("add_note", { text:m[1] });
+  if ((m = text.match(/^(?:agrega|añade|anade|pon|crea)\s+(?:la\s+|una\s+)?tarea[:\s]+(.+)/i))) return run("add_task", { text:m[1] });
+  if ((m = text.match(/^recuerda que\s+(.+)/i))) return run("remember", { fact:m[1] });
+  if (/(mis tareas|que tengo pendiente|tareas pendientes)/.test(n)) { const p = S.tasks.filter(t => !t.done); return p.length ? "Tiene " + p.length + " pendiente" + (p.length > 1 ? "s" : "") + ": " + p.map(t => t.text).join(", ") + "." : "No tiene tareas pendientes."; }
+  if (/que hora es|dime la hora/.test(n)) return "Son las " + new Date().toLocaleTimeString("es", { timeStyle:"short" }) + ", " + S.name + ".";
+  if (/que dia es|que fecha|fecha de hoy/.test(n)) return "Hoy es " + new Date().toLocaleDateString("es", { dateStyle:"full" }) + ".";
+  return null;
+}
+async function localAsk(text, bubble){
+  const quick = localRoute(text); if (quick) return quick;
+  let eng;
+  try { eng = await ensureEngine(bubble); }
+  catch (e) { return e.message === "nogpu" ? "Este teléfono o navegador no tiene WebGPU, que mi cerebro local necesita (iOS 26 o superior). Puedes usar el modo Claude en Ajustes." : "No pude cargar mi cerebro local: " + e.message; }
+  bubble.textContent = "…";
+  const sys = "Eres J.A.R.V.I.S., asistente personal en español, educado y con humor seco. Llama al usuario \"" + S.name + "\". Responde en 1 o 2 frases cortas, sin listas ni markdown. No tienes internet; si no sabes algo, dilo con honestidad y no inventes. Fecha: " + new Date().toLocaleString("es", { dateStyle:"full", timeStyle:"short" }) + ". Lo que sabes del usuario: " + (S.facts.map(f => f.text).join("; ") || "nada aún") + ".";
+  const msgs = [{ role:"system", content:sys }, ...S.hist.slice(-6).map(h => ({ role:h.role, content:h.content })), { role:"user", content:text }];
+  const r = await eng.chat.completions.create({ messages:msgs, temperature:.6, max_tokens:200 });
+  return (r.choices[0].message.content || "").trim() || "No supe qué responder.";
+}
 async function ask(text, imgB64){
   text = text.trim(); if (!text || busy) return;
   busy = true; setState("thinking");
@@ -309,10 +355,12 @@ async function ask(text, imgB64){
   try {
     const msgs = S.hist.slice(-12).map(h => ({ role:h.role, content:h.content }));
     msgs.push({ role:"user", content: imgB64 ? [{ type:"image", source:{ type:"base64", media_type:"image/jpeg", data:imgB64 } }, { type:"text", text }] : text });
-    reply = (await converse(msgs)) || "Hecho."; bubble.textContent = reply;
+    if (S.backend === "local") reply = imgB64 ? "Para ver imágenes necesito el modo Claude, en Ajustes." : await localAsk(text, bubble);
+    else reply = (await converse(msgs)) || "Hecho.";
+    bubble.textContent = reply;
     S.hist.push({ role:"user", content:imgB64 ? text + " [mostró una imagen]" : text }, { role:"assistant", content:reply });
     S.log.push({ u:text.slice(0, 300), a:reply.slice(0, 300) }); S.log = S.log.slice(-60); store.set("log", S.log);
-    learn(text, reply);
+    if (S.backend !== "local") learn(text, reply);
   } catch (e) {
     reply = e.status === 401 ? "Tu clave de API no es válida. Revísala en Ajustes." : e.status === 429 ? "Demasiadas peticiones. Dame un momento." : e.status === 402 || /credit|billing/i.test(e.message) ? "Tu cuenta de API no tiene saldo." : "Fallo de conexión: " + e.message;
     bubble.textContent = reply;
@@ -351,11 +399,14 @@ $("#b-mem").onclick = () => { renderMem(); $("#mem").classList.remove("hide"); }
 $("#memx").onclick = () => $("#mem").classList.add("hide");
 $("#wipe").onclick = () => { if ($("#wipe").dataset.s !== "1") { $("#wipe").dataset.s = "1"; $("#wipe").textContent = "¿Seguro? Toca otra vez"; return; }
   S.tasks = []; S.notes = []; S.facts = []; S.timers = []; S.log = []; S.hist = []; save(); store.set("log", []); $("#wipe").dataset.s = ""; $("#wipe").textContent = "Borrar toda mi memoria"; renderMem(); };
-$("#b-cfg").onclick = () => { $("#k").value = S.key; $("#n").value = S.name; $("#w").value = S.web ? "1" : "0"; $("#cancel").classList.remove("hide"); $("#setup").classList.remove("hide"); };
+$("#b-cfg").onclick = () => { $("#be").value = S.backend; $("#lm").value = S.lm; beUI(); $("#k").value = S.key; $("#n").value = S.name; $("#w").value = S.web ? "1" : "0"; $("#cancel").classList.remove("hide"); $("#setup").classList.remove("hide"); };
+function beUI(){ const l = $("#be").value === "local"; $("#lmbox").classList.toggle("hide", !l); $("#keybox").classList.toggle("hide", l); }
+$("#be").onchange = beUI;
 $("#cancel").onclick = () => $("#setup").classList.add("hide");
 $("#save").onclick = () => {
-  const k = $("#k").value.trim(); if (!/^sk-ant-/.test(k)) { $("#err").textContent = "La clave debe empezar con sk-ant-"; return; }
-  S.key = k; S.name = $("#n").value.trim() || "señor"; S.web = $("#w").value === "1"; save(); $("#err").textContent = "";
+  const loc = $("#be").value === "local", k = $("#k").value.trim();
+  if (!loc && !/^sk-ant-/.test(k)) { $("#err").textContent = "La clave debe empezar con sk-ant-"; return; }
+  S.backend = loc ? "local" : "claude"; S.lm = $("#lm").value; if (!loc) S.key = k; S.name = $("#n").value.trim() || "señor"; S.web = $("#w").value === "1"; save(); $("#err").textContent = "";
   $("#setup").classList.add("hide");
   const h = new Date().getHours(), hi = h < 6 ? "Buenas noches" : h < 13 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";
   const msg = hi + ", " + S.name + ". Todos los sistemas operativos.";
@@ -367,9 +418,9 @@ setInterval(() => {
   if (due.length) { S.timers = S.timers.filter(t => t.end > Date.now()); save(); due.forEach(t => { const m = "Su temporizador “" + t.label + "” ha terminado, " + S.name + "."; addMsg("j", m); say(m); }); }
 }, 1000);
 S.log.slice(-6).forEach(x => S.hist.push({ role:"user", content:x.u }, { role:"assistant", content:x.a }));
-if (S.key) $("#setup").classList.add("hide");
+beUI(); if (S.key || S.backend === "local") $("#setup").classList.add("hide");
 fit(); requestAnimationFrame(frame); setState("idle");
-if (S.key) addMsg("s", "Pulsa “🎙 Jarvis: off” para activar la escucha.");
+if (S.key || S.backend === "local") addMsg("s", "Pulsa “🎙 Jarvis: off” para activar la escucha.");
 </script>
 </body>
 </html>

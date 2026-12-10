@@ -35,3 +35,10 @@ Si dictar no funciona desde el icono de pantalla de inicio, ábrela como pestañ
 Dile "Jarvis, abre WhatsApp" y aparece un botón **▶ Abrir WhatsApp**: tócalo y se abre (iOS obliga a que tú toques; ninguna página web puede abrir apps sola).
 - Conoce las apps más comunes (WhatsApp, Instagram, Spotify, Mapas, YouTube, TikTok, Telegram, Netflix, Uber, Gmail, Música, Fotos, Notas, etc.). También: "llama al 555…", "manda un correo a…".
 - **Cualquier otra app:** crea en la app Atajos un atajo llamado `Abrir NOMBRE` (por ejemplo `Abrir Banorte`) con la acción "Abrir app" → elige la app. Jarvis lo ejecutará con el mismo botón.
+
+## Cerebro local (sin API, gratis)
+En Ajustes (⚙) elige "Local en el teléfono". Descarga un modelo pequeño de IA (Qwen2.5, ~0.4–1 GB) la primera vez con Wi-Fi y queda guardado.
+- Necesita iOS 26 o superior (WebGPU) y un iPhone con suficiente memoria. Si Safari se cierra al cargar, elige el tamaño "Ligero".
+- Es mucho menos capaz que Claude: respuestas cortas, puede equivocarse, sin internet ni fotos.
+- Siempre funcionan sin IA: abrir apps, temporizadores, tareas, notas, "recuerda que…", hora y fecha.
+- El reconocimiento de voz de iOS puede seguir necesitando conexión.
