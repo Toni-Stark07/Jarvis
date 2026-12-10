@@ -46,7 +46,7 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
 </head>
 <body>
 <header>
-  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v6</span><div class="sp"></div>
+  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v7</span><div class="sp"></div>
   <button class="btn" id="b-gps">📍</button>
   <button class="btn" id="b-mem">🧠</button>
   <button class="btn" id="b-cfg">⚙</button>
@@ -449,7 +449,7 @@ async function localAsk(text, bubble){
   return (r.choices[0].message.content || "").trim() || "No supe qué responder.";
 }
 /* ---------- Gemini (gratis) ---------- */
-const GM = "gemini-flash-latest", GM_ALT = "gemini-2.5-flash";
+const GM = "gemini-flash-latest", GM_ALT = "gemini-2.5-flash", MODELS = [GM, GM_ALT, "gemini-2.5-flash-lite"];
 let gSearch = false;
 async function gapi(model, body){
   const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method:"POST", headers:{ "content-type":"application/json", "x-goog-api-key":S.gkey }, body:JSON.stringify(body) });
@@ -460,6 +460,7 @@ async function gapi(model, body){
 const upT = o => Array.isArray(o) ? o.map(upT) : (o && typeof o === "object") ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === "type" && typeof v === "string" ? v.toUpperCase() : upT(v)])) : o;
 const NEEDS_WEB = /(clima|tiempo hara|pronostico|llover|noticias|ultimas|hoy en|quien gano|resultado|marcador|partido|precio|cuesta|dolar|euro|bitcoin|actual|ultimo|estreno|busca|investiga|en internet|quien es|cuando sale)/;
 function gErr(e){
+  if (e.status === 503 || /high demand|overloaded/i.test(e.message)) return "Gemini está saturado en este momento (le pasa a Google a ciertas horas). Ya probé con otros modelos; inténtalo de nuevo en un minuto.";
   if (e.status === 429) return "Se agotó el límite gratuito de Gemini por ahora. Espera un rato o prueba mañana.";
   if (e.status === 400 && /api key/i.test(e.message)) return "Tu clave de Gemini no es válida. Revísala en Ajustes.";
   if (e.status === 403) return "Google rechazó la clave de Gemini. Revísala en Ajustes.";
@@ -469,15 +470,16 @@ async function geminiAsk(text, imgB64){
   const decl = TOOLS.map(({ name, description, input_schema }) => ({ name, description, parameters:upT(input_schema) }));
   gSearch = S.web && !imgB64 && NEEDS_WEB.test(norm(text));
   if (/\b(aqui|cerca|mi ubicacion|mi zona|donde estoy|mi ciudad)\b/.test(norm(text))) { try { text += "\n[Ubicación actual del usuario: " + fmtPlace(await getPlace()) + "]"; } catch {} }
-  let tools = gSearch ? [{ google_search:{} }] : [{ functionDeclarations:decl }], model = GM;
+  let tools = gSearch ? [{ google_search:{} }] : [{ functionDeclarations:decl }], mi = 0, model = MODELS[0];
   const contents = S.hist.slice(-12).map(h => ({ role:h.role === "assistant" ? "model" : "user", parts:[{ text:h.content }] }));
   const parts = [{ text }]; if (imgB64) parts.unshift({ inlineData:{ mimeType:"image/jpeg", data:imgB64 } });
   contents.push({ role:"user", parts });
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 9; i++) {
     let res;
     try { res = await gapi(model, { system_instruction:{ parts:[{ text:system() }] }, contents, tools, generationConfig:{ maxOutputTokens:1024 } }); }
     catch (e) {
-      if (e.status === 404 && model === GM) { model = GM_ALT; continue; }
+      if ((e.status === 404 || e.status === 500 || e.status === 503 || /high demand|overloaded|unavailable/i.test(e.message)) && mi < MODELS.length - 1) { model = MODELS[++mi]; await new Promise(r => setTimeout(r, 700)); continue; }
+      if ((e.status === 503 || /high demand|overloaded/i.test(e.message)) && i < 7) { await new Promise(r => setTimeout(r, 1500)); continue; }
       if (e.status === 400 && gSearch) { gSearch = false; tools = [{ functionDeclarations:decl }]; continue; }
       throw e;
     }
