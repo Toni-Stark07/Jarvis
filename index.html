@@ -46,7 +46,8 @@ input[type=text],input[type=password],select{flex:1;min-width:0;background:#0006
 </head>
 <body>
 <header>
-  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v5</span><div class="sp"></div>
+  <h1>J.A.R.V.I.S.</h1><span style="color:var(--dim);font-size:10px">v6</span><div class="sp"></div>
+  <button class="btn" id="b-gps">📍</button>
   <button class="btn" id="b-mem">🧠</button>
   <button class="btn" id="b-cfg">⚙</button>
 </header>
@@ -98,13 +99,13 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem("jv_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v){ try { localStorage.setItem("jv_" + k, JSON.stringify(v)); } catch {} }
 };
-const S = { backend: store.get("backend", "claude"), gkey: store.get("gkey", ""), lm: store.get("lm", "good"), key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
+const S = { places: store.get("places", {}), backend: store.get("backend", "claude"), gkey: store.get("gkey", ""), lm: store.get("lm", "good"), key: store.get("key", ""), name: store.get("name", "señor"), web: store.get("web", true),
   tasks: store.get("tasks", []), notes: store.get("notes", []), facts: store.get("facts", []), timers: store.get("timers", []),
   log: store.get("log", []), hist: [], state: "idle" };
 const MODEL = "claude-sonnet-5-5", FAST = "claude-haiku-5-5";
 const uid = () => Math.random().toString(36).slice(2, 8);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-const save = () => ["tasks","notes","facts","timers","name","web","key","backend","lm","gkey"].forEach(k => store.set(k, S[k]));
+const save = () => ["tasks","notes","facts","timers","name","web","key","backend","lm","gkey","places"].forEach(k => store.set(k, S[k]));
 const fmt = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s/60), r = s%60; return m + ":" + String(r).padStart(2, "0"); };
 const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -262,6 +263,31 @@ function openApp(app, url){
   $("#log").appendChild(b); $("#log").scrollTop = 1e9;
   return "Listo. Aparece un botón en pantalla: dile al usuario que toque “Abrir " + app + "” (iOS exige un toque para abrir apps)." + how;
 }
+/* ---------- GPS ---------- */
+let lastPos = null;
+function getPos(){
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error("nogeo"));
+    navigator.geolocation.getCurrentPosition(
+      p => { lastPos = { lat:p.coords.latitude, lon:p.coords.longitude, acc:Math.round(p.coords.accuracy) }; res(lastPos); },
+      e => rej(new Error(e.code === 1 ? "denied" : e.code === 3 ? "timeout" : "unavailable")),
+      { enableHighAccuracy:true, timeout:15000, maximumAge:30000 });
+  });
+}
+async function getPlace(){
+  const p = { ...(await getPos()) }; p.addr = "";
+  try { const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=es&lat=" + p.lat + "&lon=" + p.lon); const j = await r.json(); p.addr = j.display_name || ""; } catch {}
+  return p;
+}
+function geoErr(e){
+  return e.message === "denied" ? "No tengo permiso de ubicación. En el iPhone: Ajustes → Privacidad y seguridad → Localización → Safari (o Jarvis) → “Al usar la app”, y activa Ubicación precisa."
+       : e.message === "timeout" ? "No logré obtener la ubicación a tiempo. Prueba al aire libre o con el GPS activado."
+       : "No pude obtener la ubicación (" + e.message + ").";
+}
+const fmtPlace = p => (p.addr || "sin dirección") + " (" + p.lat.toFixed(5) + ", " + p.lon.toFixed(5) + ", precisión ±" + p.acc + " m)";
+$("#b-gps").onclick = async () => { addMsg("s", "📍 Buscando tu ubicación…"); try { const p = await getPlace(); addMsg("j", "Está en " + fmtPlace(p)); } catch (e) { addMsg("s", geoErr(e)); } };
+TOOLS.push({ name:"get_location", description:"Obtiene la ubicación GPS actual del usuario (dirección, ciudad, coordenadas). Úsala para 'aquí', 'cerca de mí', clima o lugares locales.", input_schema:{type:"object",properties:{}},
+  run: async () => { try { return fmtPlace(await getPlace()); } catch (e) { return geoErr(e); } } });
 function system(){
   return [
     "Eres J.A.R.V.I.S., el asistente personal de IA del usuario, al estilo del de Iron Man: educado, ingenioso, con humor seco, eficiente y leal. Llama al usuario \"" + S.name + "\". Responde en el idioma del usuario (por defecto español).",
@@ -273,6 +299,8 @@ function system(){
     "Tareas: " + (S.tasks.map(t => (t.done ? "[hecha] " : "[pendiente] ") + t.text).join("; ") || "ninguna"),
     "Notas: " + (S.notes.map(n => n.text).join("; ") || "ninguna"),
     "Datos del usuario: " + (S.facts.map(f => f.text).join("; ") || "ninguno"),
+    "Lugares guardados: " + (Object.entries(S.places).map(([k, v]) => k + " (" + (v.addr || v.lat + "," + v.lon) + ")").join("; ") || "ninguno"),
+    "Si necesitas saber dónde está el usuario (clima, cerca de mí, aquí), usa get_location.",
     "Temporizadores: " + (S.timers.map(t => t.label + " (" + fmt((t.end - Date.now())/1000) + ")").join("; ") || "ninguno")
   ].join("\n");
 }
@@ -298,7 +326,7 @@ async function converse(messages){
       const out = [];
       for (const b of res.content) if (b.type === "tool_use") {
         const t = TOOLS.find(x => x.name === b.name); let r;
-        try { r = t ? String(t.run(b.input || {})) : "Herramienta desconocida."; } catch (e) { r = "Error: " + e.message; }
+        try { r = t ? String(await t.run(b.input || {})) : "Herramienta desconocida."; } catch (e) { r = "Error: " + e.message; }
         out.push({ type:"tool_result", tool_use_id:b.id, content:r });
       }
       messages.push({ role:"user", content:out }); continue;
@@ -374,6 +402,13 @@ function localRoute(text){
   if (/que dia es|que fecha|fecha de hoy|a que dia estamos/.test(n)) return "Hoy es " + new Date().toLocaleDateString("es", { dateStyle:"full" }) + ".";
   if (/(tira|lanza|tirame) (un )?dado/.test(n)) return "Salió un " + (1 + Math.floor(Math.random() * 6)) + ".";
   if (/(cara o cruz|tira una moneda|lanza una moneda)/.test(n)) return Math.random() < .5 ? "Cara." : "Cruz.";
+  // --- GPS ---
+  if (/(donde estoy|mi ubicacion actual|cual es mi ubicacion|en que ciudad estoy|en que calle estoy)/.test(n)) return getPlace().then(p => "Está en " + (p.addr || "una zona sin dirección conocida") + ".", e => geoErr(e));
+  if (/^(?:comparte|manda|envia|mandame|enviame)\s+mi ubicacion/.test(n)) return getPos().then(p => go("WhatsApp", "https://wa.me/?text=" + encodeURIComponent("Estoy aquí: https://maps.apple.com/?ll=" + p.lat + "," + p.lon + "&q=Mi%20ubicación"), "Listo, toca el botón y elige a quién enviársela."), e => geoErr(e));
+  if ((m = n.match(/^(?:guarda|marca|recuerda)\s+(?:este lugar|esta ubicacion|aqui)\s+como\s+(.+)$/))) return getPlace().then(p => { S.places[m[1]] = { lat:p.lat, lon:p.lon, addr:p.addr }; save(); return "Guardado: " + m[1] + (p.addr ? " en " + p.addr.split(",").slice(0, 2).join(",") : "") + "."; }, e => geoErr(e));
+  if ((m = n.match(/^(?:llevame|llevame a|como llego|como llego a|navega|navega a|ruta)\s+(?:a\s+)?(?:mi\s+|la\s+|el\s+)?(.+)$/)) && S.places[m[1].trim()]) { const pl = S.places[m[1].trim()]; return go("Mapas", "https://maps.apple.com/?dirflg=d&daddr=" + pl.lat + "," + pl.lon, "Listo, toca el botón para ir a " + m[1] + "."); }
+  if ((m = n.match(/^(?:donde hay|donde queda|donde esta|busca|buscame)\s+(?:un\s+|una\s+|el\s+|la\s+)?(.+?)\s+(?:mas\s+)?(?:cerca|cercano|cercana)(?:\s+de\s+mi|\s+de\s+aqui)?$/)) || (m = n.match(/^(?:que|qué)\s+(.+?)\s+hay\s+cerca$/))) return go("Mapas", "https://maps.apple.com/?q=" + encodeURIComponent(m[1]), "Listo, toca el botón para ver “" + m[1] + "” cerca de usted.");
+  if (/^(?:mis lugares|lugares guardados)/.test(n)) { const k = Object.keys(S.places); return k.length ? "Tiene guardados: " + k.join(", ") + "." : "No tiene lugares guardados. Diga “guarda este lugar como casa”."; }
   // --- llamadas y mensajes ---
   if ((m = text.match(/^(?:llama|llamar|marca|telefonea)\s+(?:al?\s+)?(.+)$/i))) {
     const dig = m[1].replace(/[^\d+]/g, "");
@@ -433,6 +468,7 @@ function gErr(e){
 async function geminiAsk(text, imgB64){
   const decl = TOOLS.map(({ name, description, input_schema }) => ({ name, description, parameters:upT(input_schema) }));
   gSearch = S.web && !imgB64 && NEEDS_WEB.test(norm(text));
+  if (/\b(aqui|cerca|mi ubicacion|mi zona|donde estoy|mi ciudad)\b/.test(norm(text))) { try { text += "\n[Ubicación actual del usuario: " + fmtPlace(await getPlace()) + "]"; } catch {} }
   let tools = gSearch ? [{ google_search:{} }] : [{ functionDeclarations:decl }], model = GM;
   const contents = S.hist.slice(-12).map(h => ({ role:h.role === "assistant" ? "model" : "user", parts:[{ text:h.content }] }));
   const parts = [{ text }]; if (imgB64) parts.unshift({ inlineData:{ mimeType:"image/jpeg", data:imgB64 } });
@@ -450,9 +486,9 @@ async function geminiAsk(text, imgB64){
     const ps = cand.content.parts || [], calls = ps.filter(p => p.functionCall);
     if (calls.length) {
       contents.push(cand.content);
-      contents.push({ role:"user", parts:calls.map(p => { const t = TOOLS.find(x => x.name === p.functionCall.name); let r;
-        try { r = t ? String(t.run(p.functionCall.args || {})) : "Herramienta desconocida."; } catch (e) { r = "Error: " + e.message; }
-        return { functionResponse:{ name:p.functionCall.name, response:{ result:r } } }; }) });
+      contents.push({ role:"user", parts:await Promise.all(calls.map(async p => { const t = TOOLS.find(x => x.name === p.functionCall.name); let r;
+        try { r = t ? String(await t.run(p.functionCall.args || {})) : "Herramienta desconocida."; } catch (e) { r = "Error: " + e.message; }
+        return { functionResponse:{ name:p.functionCall.name, response:{ result:r } } }; })) });
       continue;
     }
     return ps.map(p => p.text || "").join(" ").trim();
@@ -468,7 +504,7 @@ async function ask(text, imgB64){
     const msgs = S.hist.slice(-12).map(h => ({ role:h.role, content:h.content }));
     msgs.push({ role:"user", content: imgB64 ? [{ type:"image", source:{ type:"base64", media_type:"image/jpeg", data:imgB64 } }, { type:"text", text }] : text });
     if (S.backend === "local") reply = imgB64 ? "Para ver imágenes necesito el modo Claude, en Ajustes." : await localAsk(text, bubble);
-    else { const q = imgB64 ? null : localRoute(text); reply = q || (S.backend === "gemini" ? await geminiAsk(text, imgB64) : await converse(msgs)) || "Hecho."; }
+    else { let q = imgB64 ? null : localRoute(text); if (q && q.then) q = await q; reply = q || (S.backend === "gemini" ? await geminiAsk(text, imgB64) : await converse(msgs)) || "Hecho."; }
     bubble.textContent = reply;
     S.hist.push({ role:"user", content:imgB64 ? text + " [mostró una imagen]" : text }, { role:"assistant", content:reply });
     S.log.push({ u:text.slice(0, 300), a:reply.slice(0, 300) }); S.log = S.log.slice(-60); store.set("log", S.log);

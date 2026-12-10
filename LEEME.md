@@ -56,3 +56,8 @@ Modelo local "Máximo" (~2 GB): el más capaz; pensado para iPhone Pro recientes
 2. En la app: ⚙ → Cerebro: **Gemini** → pega la clave (empieza con `AIza`) → Guardar.
 - Gratis con límites diarios; si se agotan, la app lo avisa. En la versión gratuita Google puede usar tus conversaciones.
 - Entiende fotos (📷) y busca en internet cuando preguntas por clima, noticias, precios, resultados, etc.
+
+## GPS
+Botón 📍 (arriba) para pedir el permiso y ver dónde estás. Órdenes de voz: "dónde estoy", "guarda este lugar como casa", "llévame a casa", "qué restaurantes hay cerca", "busca una farmacia cerca de mí", "comparte mi ubicación". Con Claude o Gemini también entiende "el clima aquí".
+Permiso en iPhone: Ajustes → Privacidad y seguridad → Localización → Safari → "Al usar la app" + Ubicación precisa.
+Privacidad: la dirección se obtiene enviando tus coordenadas a OpenStreetMap (Nominatim); a Claude/Gemini solo se envía tu ubicación cuando preguntas algo que la necesita.
